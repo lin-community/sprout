@@ -1,5 +1,7 @@
 # sprout
 
+> **Deprecated**: `lin-community/sprout` has been renamed to [**`lin-community/web-kit`**](https://github.com/lin-community/web-kit) (with cleaner prefix-free names `App`, `AppErrorKind`, `RouteHandler`, `RouteModule`, and built-in `BootSecurityOptions.trustProxyHeaders: Bool = false`). Existing `sprout@0.1.0` stays frozen for compatibility; please migrate new and active projects to `web-kit`.
+
 Pure-Lin, zero-reflection, white-box scan-resistant enterprise application framework layered over [`lin-community/grove`](https://github.com/lin-community/grove) (`grove.web`).
 
 - **Zero reflection & zero dynamic `eval`**: explicit static route composition and optional `std.gen` compile-time route code generation — immune to SpEL/OGNL/reflection-gadget RCE classes.

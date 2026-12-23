@@ -1,5 +1,7 @@
 # sprout
 
+> **已废弃（Deprecated）**：`lin-community/sprout` 已正式更名迭代为 [**`lin-community/web-kit`**](https://github.com/lin-community/web-kit)（采用去前缀命名 `App`、`AppErrorKind`、`RouteHandler`、`RouteModule`，并内置安全修补 `BootSecurityOptions.trustProxyHeaders: Bool = false`）。现有 `sprout@0.1.0` tag 保持原样冻结不动；请新项目与活跃项目迁移至 `web-kit`。
+
 架在 [`lin-community/grove`](https://github.com/lin-community/grove)（`grove.web`）之上的纯 Lin、零反射、白盒抗扫描企业级应用骨架框架。
 
 - **零反射、零动态 `eval`**：所有路由、鉴权与可选的 `std.gen` 编译期路由代码生成均展开为静态直接调用，天然免疫 SpEL/OGNL/动态表达式注入类 RCE。
