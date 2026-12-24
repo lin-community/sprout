@@ -1,0 +1,111 @@
+# Lin Programming Language — LLM Reference (lin 0.21.0)
+
+> Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
+
+## Syntax & Anti-Hallucination Quick Reference
+- **Declarations**: `fun Name(a: I64, b: String) -> I64 { ... }`, `let x = 1` (immutable), `var y = 2` (mutable), `const N = 10`. Visibility: `pub`, `internal`, or private by default. No `fn`, `mut`, `:=`, or mandatory semicolons.
+- **Methods & Traits**: `def Point { pub fun Len(self) -> F64 { ... }; pub fun Move(var self, dx: F64) { ... } }` and `def Point: ToString { ... }` (use `def`, NOT `impl`).
+- **Types & Generics**: `I8/I16/I32/I64/I128/ISize`, `U8/U16/U32/U64/U128/USize`, `F16/F32/F64`, `Bool`, `Char`, `String`, `Unit` (`F16`/`I128`/`U128` are non-FFI-safe across `@Extern`/`@Export`). Generics use brackets: `List[T]`, `Map[K, V]`, `Set[T]`, `?T` (`Option[T]`), `T ! E` (`Result[T, E]`), `^T` (heap ref), `*T` (unsafe raw ptr).
+- **Literals & Strings**: list `[1, 2]`, map `["k": 1]`, empty map `[:]`, struct `Point{ x: 1; y: 2 }` (separate inline fields with `;` or newlines, NOT `,`), byte literal `b'a'`, string interpolation `"hi ${name}"`, multiline indent-stripped `"""..."""` (content begins on next line), and raw strings `#"no "escape""#` / `#"""..."""#`.
+- **Control Flow**: `if cond { ... } else { ... }`, `if let .Some(v) = opt { ... }`, `for x in xs { ... }`, `for cond { ... }` (NO `while` keyword), `match v { .Ok(x) => x; .Err(e) => ... }`, `defer { ... }`.
+- **Error Handling**: `Result[T, E]` is written `T ! E` with `.Ok(v)` / `.Err(e)`. Propagate errors with prefix `try expr` (NOT postfix `?`). Coalesce `?T` with `opt ?? fallback`.
+- **Concurrency**: `let tk = spawn { ... }; tk.Join()`, `Channel[T].New(cap)` (`ch <- v`, `<-ch`), `Mutex[T].New(init)` (`.With[R]((st) => ...)` / `.Get()` / `.Set(v)`).
+- **Attributes & Testing**: `@Test fun TestFoo(t: ^testing.Test)`, `@Bench fun BenchFoo(b: ^testing.Bench)`, `@Derive(.Ord, .ToString)`, `@When(BuildTarget.OS == .Windows)`, `@file:When(...)`, `@Embed("file")`, `@Extern("sym", abi: "c")`.
+- **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
+
+## Module `src` [Requires: `HAS_NET`]
+`SproutApp` lifecycle orchestration: route/module/SPA registration, fail-closed `Build()`,
+- `pub struct AuditRecord { pub requestId: String pub method: String pub path: String pub subject: String pub status: I64 pub meta: Map[String,String] }` — Structured redacted audit log record emitted for audited writes and auth rejections.
+- `pub struct SproutApp { /* private fields */ }` — Enterprise application skeleton layered over `grove.web` with fail-closed startup gates,
+- `pub fun SproutApp.New(opts: BootSecurityOptions, envelope: ErrorEnvelopeStyle) -> SproutApp` — Creates a new unbuilt `SproutApp` with explicit security options and error envelope style.
+- `pub fun SproutApp.SetAuthenticator(var self, fn: Authenticator)` — Registers the request authenticator invoked outside locks for protected routes.
+- `pub fun SproutApp.AddRoute(var self, spec: RouteSpec, handler: SproutHandler) -> Result[Unit,AppError]` — Registers a declarative route specification and handler (verified on `Build()`).
+- `pub fun SproutApp.MountModule(var self, m: SproutModule) -> Result[Unit,AppError]` — Mounts all routes of a `SproutModule`, joining `m.prefix` with each route's path.
+- `pub fun SproutApp.MountStaticSpa(var self, urlPrefix: String, rootDir: String, indexFile: String) -> Result[Unit,AppError]` — Registers a static single-page application directory served through `grove.web.StaticSpa`.
+- `pub fun SproutApp.AddShutdownHook(var self, name: String, fn: Func()->Unit)` — Appends a shutdown hook executed in reverse registration order during `Close()`.
+- `pub fun SproutApp.SetOpenApiMeta(var self, title: String, version: String)` — Sets the OpenAPI 3.1.0 document title and version frozen during `Build()`.
+- `pub fun SproutApp.Build(var self) -> Result[Unit,AppError]` — Runs all fail-closed startup security gates, rejects duplicate `(METHOD, path)` routes,
+- `pub fun SproutApp.Dispatch(self, req: web.TestRequest) -> web.TestResponse` — Dispatches an in-memory request through the full `SproutApp` pipeline without binding a port.
+- `pub fun SproutApp.DispatchWithPrincipal(self, req: web.TestRequest, principal: Option[Principal]) -> web.TestResponse` — Dispatches an in-memory request with an optional test `Principal` for `TestClient`.
+- `pub fun SproutApp.Start(self, addr: String) -> Result[web.RunningServer,AppError]` — Starts a real `grove.web.RunningServer` bound to `addr` (`"127.0.0.1:0"` for ephemeral port).
+- `pub fun SproutApp.Close(self, srv: web.RunningServer)` — Executes registered shutdown hooks in reverse LIFO order (outside any lock) and closes `srv`.
+- `pub fun SproutApp.OpenApiJson(self) -> String` — Returns the frozen OpenAPI 3.1.0 JSON document produced by `Build()`.
+- `pub fun SproutApp.SwaggerHtml(self) -> String` — Returns the frozen Swagger UI HTML page produced by `Build()`.
+- `pub fun SproutApp.AuditRecords(self) -> List[AuditRecord]` — Returns a snapshot of redacted audit records captured since `Build()`.
+- `pub fun SproutApp.IpLimiterKeyCount(self) -> I64` — Returns the number of IP keys currently tracked by the bounded IP rate limiter.
+- `pub struct CodegenOptions { pub moduleName: String pub outFile: String }` — Configuration for `GenerateRoutesFromSnapshot`.
+- `pub fun GenerateRoutesFromSnapshot(snap: gen.Snapshot, opts: CodegenOptions) -> gen.GenOutput` [HAS_FS] — Scans `snap` for annotated route handlers (`@Controller`, `@Get`/`@Post`/`@Put`/`@Patch`/`@Delete`,
+- `pub enum SproutErrorKind { InvalidConfig SecurityPolicyViolation Unauthorized Forbidden ValidationFailed RateLimited NotFound Conflict Internal }` — Canonical classification of framework, security, validation, and application errors.
+- `pub fun SproutErrorKind.DefaultHttpStatus(self) -> I64` — Returns the default HTTP status code for this error kind.
+- `pub fun SproutErrorKind.AsCode(self) -> String` — Returns the canonical machine-readable name for this error kind.
+- `pub fun SproutErrorKind.Eq(self, other: SproutErrorKind) -> Bool`
+- `pub fun SproutErrorKind.ToString(self) -> String`
+- `pub enum ErrorEnvelopeStyle { StandardRest RuoYi }` — Wire format used when serializing `AppError` into HTTP JSON responses.
+- `pub fun ErrorEnvelopeStyle.Eq(self, other: ErrorEnvelopeStyle) -> Bool`
+- `pub fun ErrorEnvelopeStyle.ToString(self) -> String`
+- `pub struct AppError { pub kind: SproutErrorKind pub httpStatus: I64 pub message: String pub requestId: String }` — Structured application error returned by handlers, validators, and boot security gates.
+- `pub fun AppError.New(kind: SproutErrorKind, message: String) -> AppError` — Creates an `AppError` using the default HTTP status for `kind`.
+- `pub fun AppError.WithStatus(kind: SproutErrorKind, httpStatus: I64, message: String) -> AppError` — Creates an `AppError` with an explicit HTTP status code.
+- `pub fun AppError.WithRequestId(self, requestId: String) -> AppError` — Returns a copy of this error annotated with `requestId`.
+- `pub fun AppError.InvalidConfig(message: String) -> AppError` — Convenience constructor for `.InvalidConfig` (400).
+- `pub fun AppError.SecurityPolicyViolation(message: String) -> AppError` — Convenience constructor for `.SecurityPolicyViolation` (403).
+- `pub fun AppError.Unauthorized(message: String) -> AppError` — Convenience constructor for `.Unauthorized` (401).
+- `pub fun AppError.Forbidden(message: String) -> AppError` — Convenience constructor for `.Forbidden` (403).
+- `pub fun AppError.ValidationFailed(message: String) -> AppError` — Convenience constructor for `.ValidationFailed` (400).
+- `pub fun AppError.RateLimited(message: String) -> AppError` — Convenience constructor for `.RateLimited` (429).
+- `pub fun AppError.NotFound(message: String) -> AppError` — Convenience constructor for `.NotFound` (404).
+- `pub fun AppError.Conflict(message: String) -> AppError` — Convenience constructor for `.Conflict` (409).
+- `pub fun AppError.Internal(message: String) -> AppError` — Convenience constructor for `.Internal` (500).
+- `pub fun AppError.ToString(self) -> String`
+- `pub struct ErrorMapper { pub style: ErrorEnvelopeStyle pub exposeInternalErrors: Bool }` — Maps `AppError` values into RFC 8259 JSON HTTP responses while hiding internal details
+- `pub fun ErrorMapper.New(style: ErrorEnvelopeStyle, exposeInternalErrors: Bool) -> ErrorMapper` — Creates an `ErrorMapper` for the given envelope style and internal error policy.
+- `pub fun ErrorMapper.SafeMessage(self, err: AppError) -> String` — Returns the client-safe error message after redacting 5xx/internal errors when
+- `pub fun ErrorMapper.FormatEnvelope(self, err: AppError, requestId: String) -> String` — Serializes `err` into the configured JSON envelope (`StandardRest` or `RuoYi`).
+- `pub fun ErrorMapper.WriteError(self, ctx: ^web.Context, err: AppError, requestId: String)` — Writes `err` to `ctx` with its HTTP status, `X-Request-Id`, and JSON envelope body.
+- `pub struct UuidV7Generator { /* private fields */ }` — Concurrency-safe RFC 9562 UUIDv7 generator using real UTC epoch milliseconds and OS CSPRNG.
+- `pub fun UuidV7Generator.New() -> UuidV7Generator` — Creates a new monotonic CSPRNG-UUIDv7 generator.
+- `pub fun UuidV7Generator.Next(self) -> Result[String,AppError]` — Generates the next strictly monotonic RFC 9562 UUIDv7 using real UTC epoch
+- `pub fun UuidV7Generator.NextAt(self, unixMs: I64, randBytes10: Slice[U8]) -> Result[String,AppError]` — Deterministic RFC 9562 UUIDv7 generation for testing and clock-rollback verification.
+- `pub fun IsValidUuidV7(s: String) -> Bool` — Returns `true` when `s` is a well-formed 36-character RFC 9562 UUIDv7 string
+- `pub fun SecureToken256() -> Result[String,AppError]` — Generates a 256-bit (32-byte) OS CSPRNG opaque token encoded as 43-character unpadded
+- `pub const FLAG_PUBLIC: U32` — Bitmask flag: route is explicitly public.
+- `pub const FLAG_AUTH: U32` — Bitmask flag: route requires authentication (and optional role/perm checks).
+- `pub const FLAG_VALIDATE: U32` — Bitmask flag: route has a precompiled JSON Schema request body validator.
+- `pub const FLAG_RATE_LIMIT: U32` — Bitmask flag: route is protected by bounded IP/account rate limiting.
+- `pub const FLAG_AUDIT: U32` — Bitmask flag: route emits redacted audit trail entries.
+- `pub type Authenticator = Func(^web.Context)->Option[Principal]` — Request authenticator callback resolving a `Principal` from request headers/cookies.
+- `pub type SproutHandler = Func(^web.Context,Option[Principal])->Result[Unit,AppError]` — Application route handler aligned 100% with `grove.web.Context`.
+- `pub struct RouteSpec { pub method: String pub path: String pub summary: String pub tag: String pub auth: AuthPolicy pub bodySchemaJson: String pub allowExtraFields: Bool pub rateLimit: Bool pub audit: Bool }` — Declarative route specification verified at `SproutApp.Build()` time.
+- `pub fun ComputeRouteFlags(spec: RouteSpec) -> U32` — Computes the `U32` hot-path skip bitmask for a validated `RouteSpec`.
+- `pub fun NormalizeRouteMethod(method: String) -> Result[String,AppError]` — Normalizes and validates an HTTP method string.
+- `pub fun ValidateRoutePath(path: String) -> Result[Unit,AppError]` — Validates a route path (must start with `'/'`, contain no control bytes/whitespace/query).
+- `pub fun ValidateOrderBy(raw: String, allowedCols: Slice[String]) -> Result[String,AppError]` — Strictly validates an `ORDER BY` clause (`"<col>"` or `"<col> ASC|DESC"`) against an
+- `pub struct RouteEntry { pub spec: RouteSpec pub handler: SproutHandler }` — A paired route specification and handler for modular grouping.
+- `pub struct SproutModule { pub name: String pub prefix: String pub routes: List[RouteEntry] }` — Reusable collection of routes sharing a logical module name and optional URL prefix.
+- `pub fun SproutModule.New(name: String, prefix: String) -> SproutModule` — Creates an empty module with `name` and optional path `prefix` (e.g. `"/api/v1"`).
+- `pub fun SproutModule.AddRoute(var self, spec: RouteSpec, handler: SproutHandler)` — Appends a route to this module (validated when mounted and built on `SproutApp`).
+- `pub enum EnvMode { Dev Prod }` — Deployment environment controlling strict startup security enforcement.
+- `pub fun EnvMode.Eq(self, other: EnvMode) -> Bool`
+- `pub fun EnvMode.ToString(self) -> String`
+- `pub enum AuthPolicy { Unspecified Public Authenticated RequirePerms(List[String]) RequireRoles(List[String]) }` — Route-level authorization policy.
+- `pub struct Principal { pub subject: String pub tenantId: String pub deptId: String pub roles: List[String] pub perms: List[String] pub dataScope: I64 }` — Authenticated subject injected into handlers from an `Authenticator` (never from request body).
+- `pub fun Principal.HasRole(self, role: String) -> Bool` — Returns `true` when the principal carries `role`.
+- `pub fun Principal.HasPerm(self, perm: String) -> Bool` — Returns `true` when the principal carries `perm`.
+- `pub fun Principal.IsAdmin(self) -> Bool` — Returns `true` when the principal holds administrative privileges for protected docs.
+- `pub struct BootSecurityOptions { pub env: EnvMode pub jwtSecret: String pub corsAllowOrigins: List[String] pub corsAllowCredentials: Bool pub exposeInternalErrors: Bool pub exposeDocsInProd: Bool pub docsRequireAdmin: Bool pub stripServerHeader: Bool pub trustClientRequestId: Bool pub maxLoginFailures: I64 pub rateLimitPerMinute: I64 pub maxRateLimitKeys: I64 }` — Startup security gate configuration enforced by `SproutApp.Build()`.
+- `pub enum UploadKind { Png Jpeg Webp Pdf Xlsx Zip Unknown }` — Detected upload file type based strictly on magic bytes (ignoring client filename/extension).
+- `pub fun UploadKind.Eq(self, other: UploadKind) -> Bool`
+- `pub fun UploadKind.ToString(self) -> String`
+- `pub fun ValidateBootSecurity(opts: BootSecurityOptions) -> Result[Unit,AppError]` — Validates `BootSecurityOptions` under fail-closed production rules.
+- `pub fun IsSafeRequestId(s: String) -> Bool` — Checks whether a client-supplied `X-Request-Id` is safe (1..128 bytes of printable ASCII,
+- `pub fun AuthorizePrincipal(policy: AuthPolicy, p: Principal) -> Bool` — Checks whether `p` satisfies `policy`.
+- `pub fun DetectUploadMagic(head: Slice[U8]) -> UploadKind` — Sniffs `head` magic bytes to classify safe upload types.
+- `pub fun SafeUploadFilename(gen: UuidV7Generator, allowedExt: String) -> Result[String,AppError]` — Discards any untrusted filename, path traversal segments (`../`, `/`, `\`), and NUL bytes
+- `pub fun RedactSensitiveMap(src: Map[String,String]) -> Map[String,String]` — Returns a new map with sensitive keys (`password`, `secret`, `token`, `authorization`,
+- `pub struct TestClient { /* private fields */ }` — Ergonomic in-memory test client for exercising routes, auth policies, rate limiting,
+- `pub fun TestClient.New(app: SproutApp) -> TestClient` — Creates an unauthenticated `TestClient` bound to `app`.
+- `pub fun TestClient.AsPrincipal(self, p: Principal) -> TestClient` — Returns a derived `TestClient` that executes requests in memory as `p`
+- `pub fun TestClient.Send(self, req: web.TestRequest) -> web.TestResponse` — Sends `req` through `SproutApp.DispatchWithPrincipal`.
+- `pub fun PrecompileBodySchema(schemaJson: String, allowExtraFields: Bool) -> Result[AnonPos(json_schema.CompiledSchema,json.JsonValue),AppError]` — Parses, enforces Mass Assignment policy (`additionalProperties: false` when
+- `pub fun ValidateRequestBody(compiled: json_schema.CompiledSchema, bodyText: String) -> Result[Unit,AppError]` — Strictly validates a JSON request body string against a precompiled read-only schema.
+
